@@ -45,13 +45,19 @@ func forwardSlice(sources map[*ssa.Function]bool, cg *callgraph.Graph) map[*ssa.
 	return seen
 }
 
-// lazyForwardSlice computes the same slice as forwardSlice does on the CHA
-// call graph of the functions in allFuncs (cha.CallGraph), without building
-// that graph: the callees of a call site come from callees, the function
-// cha.CallGraph makes its edges with. As in that graph, only the call sites
-// of functions in allFuncs are resolved; a function outside allFuncs has no
-// outgoing edges there, and here only its operands are followed.
-func lazyForwardSlice(sources, allFuncs map[*ssa.Function]bool, callees func(ssa.CallInstruction) []*ssa.Function) map[*ssa.Function]bool {
+// lazyForwardSlice computes a forward slice from sources without building a
+// call graph: the callees of a dynamic call site come from callees, and a
+// static call site's callee and every function an instruction refers to are
+// followed directly.
+//
+// Unlike forwardSlice on the CHA call graph (cha.CallGraph), it resolves the
+// call sites of every function it reaches. The CHA graph has edges only out of
+// the functions in ssautil.AllFunctions, and the slice can reach functions
+// outside that list: an exported method of an unexported type that is never
+// converted to an interface is an entry point of a library package, but the
+// list leaves it out, and so are the functions it alone refers to. Resolving
+// their call sites too makes the slice a superset of forwardSlice's.
+func lazyForwardSlice(sources map[*ssa.Function]bool, callees func(ssa.CallInstruction) []*ssa.Function) map[*ssa.Function]bool {
 	seen := make(map[*ssa.Function]bool)
 	var visit func(f *ssa.Function)
 	visit = func(f *ssa.Function) {
@@ -60,11 +66,10 @@ func lazyForwardSlice(sources, allFuncs map[*ssa.Function]bool, callees func(ssa
 		}
 		seen[f] = true
 
-		resolve := allFuncs[f]
 		var buf [10]*ssa.Value // avoid alloc in common case
 		for _, b := range f.Blocks {
 			for _, instr := range b.Instrs {
-				if site, ok := instr.(ssa.CallInstruction); ok && resolve {
+				if site, ok := instr.(ssa.CallInstruction); ok {
 					if g := site.Common().StaticCallee(); g != nil {
 						visit(g)
 					} else {

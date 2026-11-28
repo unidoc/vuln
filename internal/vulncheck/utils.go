@@ -102,9 +102,8 @@ func callGraph(ctx context.Context, prog *ssa.Program, entries []*ssa.Function) 
 	if useLazyCHA() {
 		// No explicit CHA graph (UniDoc fork). cha.CallGraph makes its
 		// edges by asking chautil.LazyCallees, built over
-		// ssautil.AllFunctions(prog), for the callees of each call site of
-		// each function in that list. Asking the same function directly
-		// during the slice gives the same slice without allocating the
+		// ssautil.AllFunctions(prog), for the callees of each call site.
+		// The slice asks the same function directly, without allocating the
 		// graph, which is the largest single structure of the call graph
 		// phase on large programs (13.5 million edges, 0.64 GB, on minio).
 		//
@@ -112,13 +111,16 @@ func callGraph(ctx context.Context, prog *ssa.Program, entries []*ssa.Function) 
 		// it: SSA creates some functions on demand (wrappers, instances of
 		// generic methods), so the list depends on what ran before it.
 		//
-		// With a nil initial graph VTA builds the same lazy CHA over the
-		// slice itself. Its starting callees equal the CHA graph's when
-		// every slice function is in the list; otherwise they are a
-		// superset (the graph gives no outgoing edges to functions outside
-		// the list), so this route can add call edges, never remove one.
+		// The CHA graph gives no outgoing edges to functions outside the
+		// list, such as the exported methods of an unexported type in a
+		// library package. This route resolves their call sites too, in the
+		// slice and in VTA, which with a nil initial graph builds the same
+		// lazy CHA over the slice itself. So it can add call edges, never
+		// remove one. When every top package is a main package, the entry
+		// points (main and init) are listed, the slice stays inside the
+		// list, and the two routes give the same graph.
 		allFuncs := ssautil.AllFunctions(prog)
-		fslice := lazyForwardSlice(entrySlice, allFuncs, chautil.LazyCallees(allFuncs))
+		fslice := lazyForwardSlice(entrySlice, chautil.LazyCallees(allFuncs))
 		if err := ctx.Err(); err != nil { // cancelled?
 			return nil, err
 		}
