@@ -126,8 +126,8 @@ nine runs gave the same 590 findings. (On the Mac minio has 591: the one more co
 `github.com/mattn/go-ieproxy` that is built only on darwin.)
 
 traefik (644b1f1, v3.8.0), limit 13 GiB: before both changes and with change 1 alone, every round was killed when
-the VM, which also ran other services, ran out of memory, at about 12.2 GiB in the container. With both changes all
-three rounds finished, at 11,812 to 11,858 MiB and 189 to 216 s, with 97 findings each, about 0.4 GiB below where the
+the VM, which also ran other services, ran out of memory, at 12,161 to 12,250 MiB in the container. With both changes all
+three rounds finished, at 11,812 to 11,858 MiB and 189 to 216 s, with 97 findings each, about 400 MiB below where the
 others were killed.
 
 The live heap moves less than the CHA graph's size suggests. Without the graph, the largest live heap is reached
