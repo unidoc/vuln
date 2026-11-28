@@ -250,7 +250,10 @@ func TestLazyCHADifferential(t *testing.T) {
 	if testing.Short() {
 		t.Skip("loads whole modules, in several processes")
 	}
-	type module struct{ dir, db string }
+	type module struct {
+		dir, db string
+		extra   bool // from lazyCHAExtraDirs: not counted in the guard against comparing too little
+	}
 	var modules []module
 	testdata, err := filepath.Abs(filepath.Join("..", "..", "cmd", "govulncheck", "testdata"))
 	if err != nil {
@@ -265,11 +268,11 @@ func TestLazyCHADifferential(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		modules = append(modules, module{dir, db.String()})
+		modules = append(modules, module{dir, db.String(), false})
 	}
 	if extra := os.Getenv(lazyCHAExtraDirs); extra != "" {
 		for _, dir := range filepath.SplitList(extra) {
-			modules = append(modules, module{dir, os.Getenv(lazyCHAExtraDB)})
+			modules = append(modules, module{dir, os.Getenv(lazyCHAExtraDB), true})
 		}
 	}
 
@@ -312,11 +315,17 @@ func TestLazyCHADifferential(t *testing.T) {
 				for _, f := range onlyLazy {
 					t.Errorf("finding only in the lazy run: %s", f)
 				}
-				totalCalled += old1.Called
-				ranWithDB++
+				// Only the test modules are known to have called findings;
+				// an extra module may have none.
+				if !m.extra {
+					totalCalled += old1.Called
+					ranWithDB++
+				}
 			}
-			totalEdges += len(old1.Edges)
-			ran++
+			if !m.extra {
+				totalEdges += len(old1.Edges)
+				ran++
+			}
 		})
 	}
 	// Guard against comparing nothing with nothing.
