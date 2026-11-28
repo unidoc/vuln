@@ -107,8 +107,9 @@ The two upstream runs agreed with each other on every program.
 
 Measured on 28 November 2026 in a Linux VM (arm64, 6 CPUs, 14 GiB), with govulncheck run as a scanner runs it: in a
 container with Go 1.27.3, a memory limit and no network, on the frozen database. Three interleaved rounds of each build
-after a discarded warm-up; the medians. The builds are upstream master (v1.10.0 and the fix for the call graph build
-error) and this branch with the switch off (change 1 alone) and on (both changes). The container's peak is its cgroup's
+after a discarded warm-up; the medians. The builds are the fork before both changes (`0dde2a1`: upstream v1.10.0 and
+the fork's fix for the call graph build error) and this branch with the switch off (change 1 alone) and on (both
+changes). The container's peak is its cgroup's
 `memory.peak`, what a container memory limit is checked against; the peak live heap is the largest live heap after a
 garbage collection in `GODEBUG=gctrace=1`.
 
@@ -116,16 +117,18 @@ minio (7aac2a2), limit 10 GiB:
 
 | Build | Container peak | Peak live heap | Time |
 |---|---|---|---|
-| upstream master | 6,241 MiB | 3,723 MB | 52 s |
+| before | 6,241 MiB | 3,723 MB | 52 s |
 | change 1 | 5,865 MiB (-6%) | 2,953 MB | 48 s |
 | changes 1 and 2 | 5,037 MiB (-19%) | 2,718 MB | 33 s (-37%) |
 
 Every run with both changes peaked lower (4,905 to 5,178 MiB) than every run without change 2 (5,583 to 6,489 MiB). All
-nine runs gave the same 590 findings.
+nine runs gave the same 590 findings. (On the Mac minio has 591: the one more comes through a file of
+`github.com/mattn/go-ieproxy` that is built only on darwin.)
 
-traefik (644b1f1, v3.8.0), limit 13 GiB: upstream master and change 1 alone were killed for running out of memory in all three
-rounds, at about 12.2 GiB. With both changes all three rounds finished, at 11,812 to 11,858 MiB and 189 to 216 s, with
-97 findings each.
+traefik (644b1f1, v3.8.0), limit 13 GiB: before both changes and with change 1 alone, every round was killed when
+the VM, which also ran other services, ran out of memory, at about 12.2 GiB in the container. With both changes all
+three rounds finished, at 11,812 to 11,858 MiB and 189 to 216 s, with 97 findings each, about 0.4 GiB below where the
+others were killed.
 
 The live heap moves less than the CHA graph's size suggests. Without the graph, the largest live heap is reached
 earlier, while SSA and the types are still alive before the first slice, so that phase, not the call graph, bounds what
