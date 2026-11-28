@@ -60,6 +60,29 @@ const unlistedKeep = `
 func Keep() any { return impl.parse }
 `
 
+// convertInUnlistedLib is a library whose only implementation of parser is
+// converted to the interface only inside an exported method of an unexported
+// type, which AllFunctions does not list.
+const convertInUnlistedLib = `package lib
+
+import "golang.org/x/text/language"
+
+type parser interface{ parse(s string) }
+
+type impl struct{}
+
+func (impl) parse(s string) { _, _ = language.Parse(s) }
+
+type server struct{}
+
+func New() *server { return &server{} }
+
+func (s *server) Handle(x string) {
+	var p parser = impl{}
+	p.parse(x)
+}
+`
+
 // closureLib is a library whose only path to language.Parse is a call of a
 // function value, made in a listed function, Run. The value is a closure made
 // in an exported method of an unexported type, which AllFunctions does not
@@ -160,6 +183,17 @@ func TestLazyCHAUnlistedFunctions(t *testing.T) {
 		{
 			name:         "interface_call_in_unlisted_method_with_Keep",
 			src:          unlistedLib + unlistedKeep,
+			caller:       "(*example.com/lib.server).Handle",
+			callee:       "(example.com/lib.impl).parse",
+			wantUpstream: "edge=false | GO-2021-0113=imported",
+			wantLazy:     "edge=true | GO-2021-0113=called",
+		},
+		// The conversion to parser in Handle still makes impl a runtime
+		// type, since the SSA build makes every method of a package-level
+		// type, so AllFunctions lists impl.parse and the lazy route finds it.
+		{
+			name:         "conversion_only_in_unlisted_method",
+			src:          convertInUnlistedLib,
 			caller:       "(*example.com/lib.server).Handle",
 			callee:       "(example.com/lib.impl).parse",
 			wantUpstream: "edge=false | GO-2021-0113=imported",
