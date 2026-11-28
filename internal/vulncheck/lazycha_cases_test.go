@@ -3,7 +3,8 @@
 // license that can be found in the LICENSE file.
 
 // UniDoc fork: the cases where the lazy CHA route of callGraph gives a
-// different result from the upstream route, pinned for both routes.
+// different result from the upstream route, pinned for both routes, and a
+// check that internal/chautil/lazy.go is still the x/tools copy.
 //
 // The routes differ only through functions that ssautil.AllFunctions does
 // not list. In a library package, entryPoints takes every exported method of
@@ -16,12 +17,15 @@
 package vulncheck
 
 import (
+	"bytes"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"golang.org/x/vuln/internal/testenv"
 	"golang.org/x/vuln/internal/web"
 )
 
@@ -194,5 +198,36 @@ func TestLazyCHAUnlistedFunctions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestChautilInStep checks that internal/chautil/lazy.go, apart from the
+// fork's paragraph, is the go/callgraph/internal/chautil/lazy.go of the
+// x/tools version in go.mod, which cha.CallGraph and VTA use.
+func TestChautilInStep(t *testing.T) {
+	testenv.NeedsGoBuild(t)
+	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "golang.org/x/tools").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	toolsDir := strings.TrimSpace(string(out))
+	upstream, err := os.ReadFile(filepath.Join(toolsDir, "go", "callgraph", "internal", "chautil", "lazy.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fork, err := os.ReadFile(filepath.Join("..", "chautil", "lazy.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Drop the fork's paragraph: from "//\n// UniDoc fork:" up to the line
+	// before "\npackage chautil".
+	start := bytes.Index(fork, []byte("//\n// UniDoc fork:"))
+	end := bytes.Index(fork, []byte("\npackage chautil"))
+	if start < 0 || end < start {
+		t.Fatal("the fork's paragraph was not found in internal/chautil/lazy.go")
+	}
+	fork = append(fork[:start:start], fork[end+1:]...)
+	if !bytes.Equal(fork, upstream) {
+		t.Errorf("internal/chautil/lazy.go is not the copy of %s/go/callgraph/internal/chautil/lazy.go; copy it again", toolsDir)
 	}
 }
