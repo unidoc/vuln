@@ -48,7 +48,9 @@ The CHA graph has edges only out of the functions in `ssautil.AllFunctions`, and
 that list. In a library package, `entryPoints` takes every exported method of every type, including the exported
 methods of an unexported type that is never converted to an interface. `AllFunctions` leaves those out, and the closures
 and functions only they refer to. Upstream gives them no outgoing edges, so their calls resolve to nothing. The lazy route
-resolves the call sites of every function in the slice.
+resolves the call sites of every function in the slice. It also offers them as callees: VTA's lazy CHA is built
+over the slice, so a call in a listed function can resolve to an unlisted closure or method in the slice (the consul
+closures called from testify's `Mock.MethodCalled` are this case).
 
 So the lazy graph can add edges, never remove one, and a finding can move from imported to called, never the other way.
 When every top package is a main package, the entry points (`main` and `init`) are listed, and the two routes give the
