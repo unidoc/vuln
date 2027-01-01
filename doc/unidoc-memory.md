@@ -1,7 +1,8 @@
 # UniDoc fork: memory and speed changes to the symbol scan
 
 Changes to `internal/vulncheck` that lower the memory and time of govulncheck's symbol scan (`-scan symbol`, the
-default) on large programs. They come from profiling a symbol scan of minio in November 2026.
+default) on large programs. Changes 1 and 2 come from profiling a symbol scan of minio in November 2026, which the
+next section describes. Change 3 followed in December 2026, for programs that still needed more than 10 GB with both.
 
 ## Why the scan needs so much memory
 
@@ -168,6 +169,22 @@ The live heap moves less than the CHA graph's size suggests. Without the graph, 
 earlier, while SSA and the types are still alive before the first slice, so that phase, not the call graph, bounds what
 change 2 can save. The peak live heap after a collection also depends on when the collector runs, by several hundred MB
 between runs at the default `GOGC`; the container's peak is the steadier figure.
+
+Change 3 was measured in December 2026 on linux/amd64, in a cgroup limited to 3 GiB with no swap and with transparent
+huge pages off. The peak is the cgroup's `memory.peak`, which includes the source and the build cache; the module cache
+and the facts were on disk:
+
+| Program | Peak |
+|---|---|
+| cilium | 2,067 MiB |
+| argo-cd | 1,813 MiB |
+| kubernetes | 1,231 MiB |
+| traefik | 1,012 MiB |
+| minio | 909 MiB |
+| istio | 796 MiB |
+
+It trades time for that. On a Mac with memory to spare, kubernetes took 58 s where the lazy route took 29 s, and minio 15 s
+instead of 11 s. These figures and the ones above come from different machines and limits, so compare them only roughly.
 
 ## Before turning the lazy route on by default
 
