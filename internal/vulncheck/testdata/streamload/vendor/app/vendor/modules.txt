@@ -1,0 +1,5 @@
+# example.com/lddep v0.0.0 => ../../replace/dep
+## explicit; go 1.27
+example.com/lddep
+example.com/lddep/sink
+# example.com/lddep => ../../replace/dep

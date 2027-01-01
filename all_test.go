@@ -1,4 +1,5 @@
 // Copyright 2021 The Go Authors. All rights reserved.
+// Copyright 2026 UniDoc ehf. All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
@@ -25,8 +26,13 @@ var excluded = map[string]bool{
 	"golang.org/x/exp": true,
 }
 
-var goHeader = regexp.MustCompile(`^// Copyright 20\d\d The Go Authors\. All rights reserved\.
-// Use of this source code is governed by a BSD-style
+// goHeader is the header of every Go file. In this fork a file names The Go
+// Authors, UniDoc ehf. (files written here), or both (files changed here).
+var goHeader = regexp.MustCompile(`^(// Copyright 20\d\d The Go Authors\. All rights reserved\.
+|// Copyright 20\d\d The Go Authors\. All rights reserved\.
+// Copyright 20\d\d UniDoc ehf\. All rights reserved\.
+|// Copyright 20\d\d UniDoc ehf\. All rights reserved\.
+)// Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file\.`)
 
 func TestDependencies(t *testing.T) {

@@ -1,4 +1,5 @@
 // Copyright 2023 The Go Authors. All rights reserved.
+// Copyright 2026 UniDoc ehf. All rights reserved.
 // Use of this source code is governed by a BSD-style
 // license that can be found in the LICENSE file.
 
@@ -25,6 +26,10 @@ type PackageGraph struct {
 	topPkgs  []*packages.Package
 	modules  map[string]*packages.Module  // all modules (even replacing ones)
 	packages map[string]*packages.Package // all packages (even dependencies)
+
+	// goMinor is the X of the version 1.X of the go command that loaded the
+	// packages, for the streaming route; 0 if it is not known.
+	goMinor int
 }
 
 func NewPackageGraph(goVersion string) *PackageGraph {
@@ -202,6 +207,14 @@ func (g *PackageGraph) LoadPackagesAndMods(cfg *packages.Config, tags []string, 
 	}
 
 	addLoadMode(cfg, wantSymbols)
+	if wantSymbols && useStream() {
+		if cfg.Tests {
+			// A test variant shares its path with the package it tests,
+			// and the streaming route knows packages by path.
+			return fmt.Errorf("%s=1 does not support -test", streamEnv)
+		}
+		g.goMinor = goCommandMinor(cfg)
+	}
 
 	pkgs, err := packages.Load(cfg, patterns...)
 	if err != nil {
@@ -226,13 +239,36 @@ func (g *PackageGraph) LoadPackagesAndMods(cfg *packages.Config, tags []string, 
 	return err
 }
 
+// goCommandMinor returns the X of the version 1.X of the go command that
+// loads packages for cfg, or 0 if it cannot be told. go/packages gives it
+// to the packages it type-checks itself only.
+func goCommandMinor(cfg *packages.Config) int {
+	cmd := exec.Command("go", "env", "GOVERSION")
+	cmd.Dir, cmd.Env = cfg.Dir, cfg.Env
+	out, err := cmd.Output()
+	if err != nil {
+		return 0
+	}
+	minor := 0
+	if _, v, ok := strings.Cut(string(out), "go1."); ok {
+		fmt.Sscanf(v, "%d", &minor)
+	}
+	return minor
+}
+
 func addLoadMode(cfg *packages.Config, wantSymbols bool) {
 	cfg.Mode |=
 		packages.NeedModule |
 			packages.NeedName |
 			packages.NeedDeps |
 			packages.NeedImports
-	if wantSymbols {
+	if wantSymbols && useStream() {
+		// The streaming route parses and type-checks the packages itself,
+		// one at a time.
+		// The sizes of types are those of the target, which
+		// go/packages asks the go command for.
+		cfg.Mode |= packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedTypesSizes
+	} else if wantSymbols {
 		cfg.Mode |= packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo
 	}
 }

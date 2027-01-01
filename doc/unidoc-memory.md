@@ -1,7 +1,8 @@
 # UniDoc fork: memory and speed changes to the symbol scan
 
-Two changes to `internal/vulncheck` that lower the memory and time of govulncheck's symbol scan (`-scan symbol`, the
-default) on large programs. They come from profiling a symbol scan of minio in November 2026.
+Changes to `internal/vulncheck` that lower the memory and time of govulncheck's symbol scan (`-scan symbol`, the
+default) on large programs. Changes 1 and 2 come from profiling a symbol scan of minio in November 2026, which the
+next section describes. Change 3 followed in December 2026, for programs that still needed more than 10 GB with both.
 
 ## Why the scan needs so much memory
 
@@ -61,6 +62,38 @@ same graph.
 also referenced from a listed function, an implementation converted to the interface only inside the unlisted method,
 and a closure made in an unlisted method and called from a listed function. In each, upstream reports the vulnerability
 as imported and the lazy route as called.
+
+## Change 3: one package at a time (opt in, `GOVULNCHECK_STREAM=1`)
+
+With the environment variable set to `1`, a symbol scan never holds the whole program's syntax, types and SSA:
+
+1. The packages are listed without syntax or types, then parsed, type-checked and built one at a time, dependencies
+   first (`stream_load.go`). A package sees its imports through export data the scan wrote for them. A package that
+   declares generic functions stays in memory, cut down to those, since an instance is built where it is used.
+2. What the call graph needs of each function goes to disk: its type flows, call sites and references
+   (`stream_facts.go`, with VTA's flow rules in `internal/vtaflow`), under keys that are the same in every package's
+   program (`stream_keys.go`).
+3. The facts are joined by key, and the call graph is computed from them in the steps of `callGraph`: a slice with class
+   hierarchy analysis and two rounds of VTA (`stream_solve.go`). Two different things under one key, or a function
+   without facts, end the scan with an error. They never leave a call out silently.
+
+Settings: `GOVULNCHECK_STREAM_DIR` names the directory in which each scan makes one of its own (by default the one for
+temporary files), `GOVULNCHECK_STREAM_KEEP=1` leaves it there when the scan ends, and `GOVULNCHECK_STREAM_LOG=1` reports
+the scan's steps, memory and time on standard error.
+
+Limits:
+
+- `-test` is refused: a test variant shares its path with the package it tests, and packages are known by path.
+- A scan that is killed leaves its directory behind, up to a few hundred MB for a large program.
+- It is slower on small programs, since the standard library's packages are built one after another.
+
+It can find a call that the other routes miss: they list the types that can reach an interface once, before the methods
+of generic types are built, and a type converted only in such a method is not on the list
+(`TestStreamLateRuntimeType`).
+
+`TestStreamDifferential` compares the three routes on whole modules, `TestStreamCases` on small ones that each hold one
+hard case, and `TestVTAFlowInStep` and `TestTypeparamsInStep` fail when the code copied from x/tools no longer matches the
+version in go.mod.
 
 ## The differential test
 
@@ -136,6 +169,22 @@ The live heap moves less than the CHA graph's size suggests. Without the graph, 
 earlier, while SSA and the types are still alive before the first slice, so that phase, not the call graph, bounds what
 change 2 can save. The peak live heap after a collection also depends on when the collector runs, by several hundred MB
 between runs at the default `GOGC`; the container's peak is the steadier figure.
+
+Change 3 was measured in December 2026 on linux/amd64, in a cgroup limited to 3 GiB with no swap and with transparent
+huge pages off. The peak is the cgroup's `memory.peak`, which includes the source and the build cache; the module cache
+and the facts were on disk:
+
+| Program | Peak |
+|---|---|
+| cilium | 2,067 MiB |
+| argo-cd | 1,813 MiB |
+| kubernetes | 1,231 MiB |
+| traefik | 1,012 MiB |
+| minio | 909 MiB |
+| istio | 796 MiB |
+
+It trades time for that. On a Mac with memory to spare, kubernetes took 58 s where the lazy route took 29 s, and minio 15 s
+instead of 11 s. These figures and the ones above come from different machines and limits, so compare them only roughly.
 
 ## Before turning the lazy route on by default
 
