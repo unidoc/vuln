@@ -45,5 +45,9 @@ func runSource(ctx context.Context, handler govulncheck.Handler, cfg *config, cl
 	if cfg.ScanLevel.WantPackages() && len(graph.TopPkgs()) == 0 {
 		return errNoPackagesMatched
 	}
-	return vulncheck.Source(ctx, handler, &cfg.Config, client, graph)
+	err = vulncheck.Source(ctx, handler, &cfg.Config, client, graph)
+	if err != nil && isGoVersionMismatchError(err) { // the streaming route loads packages there
+		return fmt.Errorf("%v\n\n%v", errGoVersionMismatch, err)
+	}
+	return err
 }

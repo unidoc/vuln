@@ -52,5 +52,9 @@ func isEntry(f *ssa.Function) bool {
 		return true
 	}
 
-	return f.Synthetic == "" && f.Object() != nil && f.Object().Exported()
+	// A method of a type of another package, which an exported alias names,
+	// is declared even where only that package's types are at hand, as in the
+	// streaming route.
+	declared := f.Synthetic == "" || strings.HasPrefix(f.Synthetic, "from type information")
+	return declared && f.Object() != nil && f.Object().Exported()
 }

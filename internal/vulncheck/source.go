@@ -6,6 +6,8 @@ package vulncheck
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 
 	"golang.org/x/tools/go/callgraph"
@@ -46,7 +48,7 @@ func source(ctx context.Context, handler govulncheck.Handler, cfg *govulncheck.C
 		cg       *callgraph.Graph
 		buildErr error
 	)
-	if cfg.ScanLevel.WantSymbols() {
+	if cfg.ScanLevel.WantSymbols() && !useStream() {
 		fset := graph.TopPkgs()[0].Fset
 		wg.Add(1)
 		go func() {
@@ -55,6 +57,22 @@ func source(ctx context.Context, handler govulncheck.Handler, cfg *govulncheck.C
 			entries = entryPoints(ssaPkgs)
 			cg, buildErr = callGraph(ctx, prog, entries)
 		}()
+	}
+
+	// The streaming route parses and type-checks the packages itself. It
+	// does so before anything is emitted, with or without a vulnerable
+	// import, so that it refuses a program that does not compile where
+	// the in-memory routes do: when they load the packages.
+	var stream *streamRun
+	if cfg.ScanLevel.WantSymbols() && useStream() {
+		var err error
+		stream, err = streamPrepare(ctx, graph)
+		defer stream.cleanup()
+		if le := (*streamLoadError)(nil); errors.As(err, &le) {
+			return nil, fmt.Errorf("loading packages: %w", err)
+		} else if err != nil {
+			return nil, err
+		}
 	}
 
 	if err := handler.SBOM(graph.SBOM()); err != nil {
@@ -99,6 +117,14 @@ func source(ctx context.Context, handler govulncheck.Handler, cfg *govulncheck.C
 	// if there are no vulnerabilities imported.
 	if !cfg.ScanLevel.WantSymbols() || len(impVulns) == 0 {
 		return &Result{Vulns: impVulns}, nil
+	}
+
+	if stream != nil {
+		entryFuncs, callVulns, err := stream.calledVulnSymbols(ctx, graph, affVulns)
+		if err != nil {
+			return nil, err
+		}
+		return &Result{EntryFunctions: entryFuncs, Vulns: callVulns}, nil
 	}
 
 	wg.Wait() // wait for build to finish
